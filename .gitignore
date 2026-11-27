@@ -1,0 +1,22 @@
+# Exportações do plugin (podem conter regras, CNPJs e senhas)
+*.json
+*-COM-SENHAS*
+!composer.json
+!package.json
+
+# Tabelas de frete das transportadoras
+*.xlsx
+*.xls
+*.csv
+
+# Ambiente / sistema
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+node_modules/
+vendor/
+*.zip
