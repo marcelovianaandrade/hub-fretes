@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Hub de Fretes
  * Description:       Cotação de frete direto nas APIs e tabelas das transportadoras (Correios, Jamef, tabelas próprias e outras), com motor de regras configurável.
- * Version:           1.2.6
+ * Version:           1.2.7
  * Author:            Marcelo Andrade
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'HUBF_VERSION', '1.2.6' );
+define( 'HUBF_VERSION', '1.2.7' );
 define( 'HUBF_FILE', __FILE__ );
 define( 'HUBF_DIR', plugin_dir_path( __FILE__ ) );
 define( 'HUBF_URL', plugin_dir_url( __FILE__ ) );

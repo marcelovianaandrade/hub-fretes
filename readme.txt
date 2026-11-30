@@ -2,7 +2,7 @@
 Contributors: Marcelo Andrade
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 1.2.6
+Stable tag: 1.2.7
 License: GPLv2 or later
 
 Cotação de frete direto nas APIs e tabelas das transportadoras, com motor de regras configurável. Funciona em qualquer loja WooCommerce.
@@ -34,6 +34,9 @@ Cotação de frete direto nas APIs e tabelas das transportadoras, com motor de r
 Logs: WooCommerce > Status > Logs, fonte "hub-fretes".
 
 == Changelog ==
+
+= 1.2.7 =
+* Brudam: CEPs genéricos de cidade (ex.: 72800-000) que não existem no ViaCEP agora são resolvidos por um CEP próximo do mesmo setor para obter o código IBGE do município.
 
 = 1.2.6 =
 * Correção para sites com cache de objetos (Redis/Memcached): transportadoras e configurações recém-gravadas podiam "sumir" por causa de cache desatualizado; agora o plugin confirma no banco e corrige o cache sozinho.
