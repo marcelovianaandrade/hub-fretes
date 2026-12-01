@@ -49,7 +49,7 @@ Plugin para WordPress/WooCommerce que cota o frete **direto nas APIs e tabelas d
 6. Em **WooCommerce → Configurações → Entrega**, adicione o método **Hub de Fretes** às áreas de entrega.
 7. Use o **Simulador** para conferir os valores antes de remover o método de frete anterior.
 
-> **Servidor:** se o `wp-config.php` usar `WP_HTTP_BLOCK_EXTERNAL`, libere em `WP_ACCESSIBLE_HOSTS` os domínios das APIs usadas: `api.correios.com.br`, `api.jamef.com.br`, `<empresa>.brudam.com.br` e `viacep.com.br`.
+> **Servidor:** se o `wp-config.php` usar `WP_HTTP_BLOCK_EXTERNAL`, libere em `WP_ACCESSIBLE_HOSTS` os domínios das APIs usadas: `api.correios.com.br`, `api.jamef.com.br`, `<empresa>.brudam.com.br`, `viacep.com.br`, `brasilapi.com.br` e `servicodados.ibge.gov.br`.
 
 ---
 
