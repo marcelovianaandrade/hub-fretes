@@ -58,6 +58,7 @@ class HUBF_Shipping_Method extends WC_Shipping_Method {
 		$cep      = isset( $dest['postcode'] ) ? $dest['postcode'] : '';
 		$state    = isset( $dest['state'] ) ? $dest['state'] : '';
 		$carriers = array_filter( (array) $this->get_option( 'carriers', array() ) );
+		HUBF_Ibge::set_hint( $cep, isset( $dest['city'] ) ? $dest['city'] : '', $state );
 
 		$result = HUBF_Quote_Service::quote( $items, $cep, $state, $carriers ? array_values( $carriers ) : null );
 
