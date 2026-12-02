@@ -582,6 +582,10 @@ class HUBF_Admin {
 		$qty      = isset( $_GET['qty'] ) ? max( 1, absint( $_GET['qty'] ) ) : 1;
 		$nocache  = ! empty( $_GET['nocache'] );
 		$compare  = ! isset( $_GET['cep'] ) || ! empty( $_GET['compare'] );
+		$rawview  = ! empty( $_GET['raw'] );
+		if ( $rawview ) {
+			$nocache = true; // A resposta só existe se a API for consultada de verdade.
+		}
 		// phpcs:enable
 
 		echo '<form method="get" class="hubf-box"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '"><input type="hidden" name="tab" value="simulate">';
@@ -596,7 +600,8 @@ class HUBF_Admin {
 		}
 		echo '</select></p>';
 		echo '<p><label><input type="checkbox" name="nocache" value="1" ' . checked( $nocache, true, false ) . '> ' . esc_html__( 'Ignorar cache', 'hub-fretes' ) . '</label> &nbsp; ';
-		echo '<label><input type="checkbox" name="compare" value="1" ' . checked( $compare, true, false ) . '> ' . esc_html__( 'Comparar com os outros métodos da área de entrega (ex.: Frenet)', 'hub-fretes' ) . '</label></p>';
+		echo '<label><input type="checkbox" name="compare" value="1" ' . checked( $compare, true, false ) . '> ' . esc_html__( 'Comparar com os outros métodos da área de entrega (ex.: Frenet)', 'hub-fretes' ) . '</label> &nbsp; ';
+		echo '<label><input type="checkbox" name="raw" value="1" ' . checked( $rawview, true, false ) . '> ' . esc_html__( 'Ver resposta completa das APIs (teste; ignora o cache)', 'hub-fretes' ) . '</label></p>';
 		submit_button( __( 'Simular', 'hub-fretes' ), 'primary', '', false );
 		echo '</form>';
 
@@ -626,8 +631,12 @@ class HUBF_Admin {
 			);
 		}
 
-		$result = HUBF_Quote_Service::quote( $items, $cep, '', null, ! $nocache );
-		$sh     = $result['shipment'];
+		if ( $rawview ) {
+			HUBF_Http::start_capture();
+		}
+		$result   = HUBF_Quote_Service::quote( $items, $cep, '', null, ! $nocache );
+		$captured = $rawview ? HUBF_Http::stop_capture() : array();
+		$sh       = $result['shipment'];
 
 		echo '<div class="hubf-box"><h3>' . esc_html__( 'Remessa', 'hub-fretes' ) . '</h3>';
 		printf(
@@ -691,8 +700,42 @@ class HUBF_Admin {
 		}
 		echo '</tbody></table>';
 
+		if ( $rawview ) {
+			$this->render_raw_responses( $captured );
+		}
+
 		if ( $compare ) {
 			$this->render_comparison( $contents, $sh );
+		}
+	}
+
+	/** Respostas brutas das APIs (modo teste). Senhas, tokens e usuários aparecem como ***. */
+	private function render_raw_responses( array $calls ) {
+		echo '<h3>' . esc_html__( 'Resposta completa das APIs', 'hub-fretes' ) . '</h3>';
+		echo '<p class="hubf-muted">' . esc_html__( 'Modo de teste: mostra exatamente o que cada API devolveu nesta simulação. Senhas, tokens e usuários aparecem como ***. Logins com token em cache não aparecem.', 'hub-fretes' ) . '</p>';
+		if ( empty( $calls ) ) {
+			echo '<p>' . esc_html__( 'Nenhuma chamada externa foi feita.', 'hub-fretes' ) . '</p>';
+			return;
+		}
+		$flags = JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+		foreach ( $calls as $i => $c ) {
+			$who   = '' !== $c['context'] ? $c['context'] : __( 'Consulta auxiliar (CEP/IBGE)', 'hub-fretes' );
+			$color = ( $c['code'] >= 200 && $c['code'] < 300 ) ? '#1a7f37' : '#b32d2e';
+			printf(
+				'<details class="hubf-box" style="margin:6px 0"><summary style="cursor:pointer"><strong>%s</strong> · <code>%s %s</code> · <span style="color:%s">HTTP %s</span> · %d ms%s</summary>',
+				esc_html( $who ),
+				esc_html( $c['method'] ),
+				esc_html( $c['url'] ),
+				esc_attr( $color ),
+				esc_html( $c['code'] ? $c['code'] : '—' ),
+				(int) $c['ms'],
+				'' !== $c['error'] ? ' · ' . esc_html( $c['error'] ) : ''
+			);
+			if ( null !== $c['request'] ) {
+				echo '<p><strong>' . esc_html__( 'Enviado', 'hub-fretes' ) . '</strong></p><pre style="max-height:300px;overflow:auto;background:#f6f7f7;padding:8px">' . esc_html( is_array( $c['request'] ) ? wp_json_encode( $c['request'], $flags ) : (string) $c['request'] ) . '</pre>';
+			}
+			echo '<p><strong>' . esc_html__( 'Recebido', 'hub-fretes' ) . '</strong></p><pre style="max-height:500px;overflow:auto;background:#f6f7f7;padding:8px">' . esc_html( is_array( $c['response'] ) ? wp_json_encode( $c['response'], $flags ) : (string) $c['response'] ) . '</pre>';
+			echo '</details>';
 		}
 	}
 
