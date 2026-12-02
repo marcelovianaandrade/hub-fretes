@@ -78,11 +78,13 @@ class HUBF_Quote_Service {
 
 			$res = $use_cache && $ttl ? get_transient( $key ) : false;
 			if ( ! is_array( $res ) ) {
+				HUBF_Http::set_context( $carrier->name() );
 				try {
 					$res = $carrier->quote( $shipment, $services );
 				} catch ( \Throwable $e ) {
 					$res = array( 'rates' => array(), 'errors' => array( $carrier->name() . ': ' . $e->getMessage() ) );
 				}
+				HUBF_Http::set_context( '' );
 				if ( $ttl ) {
 					// Com resposta: cache normal. Sem resposta: cache curto para não insistir a cada clique.
 					set_transient( $key, $res, empty( $res['rates'] ) ? 2 * MINUTE_IN_SECONDS : $ttl );
