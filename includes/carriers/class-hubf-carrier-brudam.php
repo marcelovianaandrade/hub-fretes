@@ -233,7 +233,7 @@ class HUBF_Carrier_Brudam extends HUBF_Carrier {
 	/* ------------------------------- Cotação ------------------------------- */
 
 	/** Monta o corpo da requisição (público para testes). */
-	public function build_body( array $shipment, $ibge_orig, $ibge_dest, array $services, $table = null ) {
+	public function build_body( array $shipment, $ibge_orig, $ibge_dest, array $services , $table = null) {
 		$factor = 'cm' === $this->get( 'dim_unit' ) ? 1 : 0.01;
 
 		// Agrupa volumes iguais.
