@@ -126,9 +126,9 @@ class HUBF_Carrier_Brudam extends HUBF_Carrier {
 				'desc'  => __( 'Deixe vazio para descobrir pelo CEP de origem (ViaCEP).', 'hub-fretes' ),
 			),
 			'table'        => array(
-				'label' => __( 'Código da tabela (opcional)', 'hub-fretes' ),
+				'label' => __( 'Código(s) da tabela (opcional)', 'hub-fretes' ),
 				'type'  => 'text',
-				'desc'  => __( 'Vazio = tabela do cliente cadastrada na transportadora.', 'hub-fretes' ),
+				'desc'  => __( 'Vazio = tabela do cliente cadastrada na transportadora. Mais de uma tabela: separe por vírgula (ex.: 001, 013) — o plugin consulta cada uma e junta os serviços.', 'hub-fretes' ),
 			),
 			'service_list' => array(
 				'label'   => __( 'Serviços (opcional)', 'hub-fretes' ),
@@ -233,7 +233,7 @@ class HUBF_Carrier_Brudam extends HUBF_Carrier {
 	/* ------------------------------- Cotação ------------------------------- */
 
 	/** Monta o corpo da requisição (público para testes). */
-	public function build_body( array $shipment, $ibge_orig, $ibge_dest, array $services ) {
+	public function build_body( array $shipment, $ibge_orig, $ibge_dest, array $services, $table = null ) {
 		$factor = 'cm' === $this->get( 'dim_unit' ) ? 1 : 0.01;
 
 		// Agrupa volumes iguais.
@@ -266,14 +266,31 @@ class HUBF_Carrier_Brudam extends HUBF_Carrier {
 			'vNF'       => round( max( 0.01, $shipment['total_value'] ), 2 ),
 			'volumes'   => array_values( $groups ),
 		);
-		if ( $this->get( 'table' ) ) {
-			$body['cTab'] = (string) $this->get( 'table' );
+		if ( null === $table ) {
+			$tables = $this->tables();
+			$table  = $tables ? $tables[0] : '';
+		}
+		if ( '' !== (string) $table ) {
+			$body['cTab'] = (string) $table;
 		}
 		$codes = array_diff( $services, array( 'padrao' ) );
 		if ( $codes ) {
 			$body['cServ'] = implode( ',', $codes );
 		}
 		return $body;
+	}
+
+	/** Códigos de tabela configurados (aceita vários, separados por vírgula, ponto e vírgula ou espaço). */
+	public function tables() {
+		$raw = (string) $this->get( 'table' );
+		$out = array();
+		foreach ( preg_split( '/[\s,;|]+/', $raw ) as $t ) {
+			$t = trim( $t );
+			if ( '' !== $t && ! in_array( $t, $out, true ) ) {
+				$out[] = $t;
+			}
+		}
+		return $out;
 	}
 
 	public function quote( array $shipment, array $services ) {
@@ -294,67 +311,89 @@ class HUBF_Carrier_Brudam extends HUBF_Carrier {
 			}
 		}
 
-		$body = $this->build_body( $shipment, $orig, $dest, $services );
-		$res  = HUBF_Http::request(
-			'POST',
-			$this->base_url() . '/frete/cotacao/calcula',
-			array(
-				'Authorization' => 'Bearer ' . $token,
-				'Content-Type'  => 'application/json',
-				'Accept'        => 'application/json',
-			),
-			$body,
-			$this->timeout()
+		$tables  = $this->tables();
+		$tables  = $tables ? $tables : array( '' );
+		$headers = array(
+			'Authorization' => 'Bearer ' . $token,
+			'Content-Type'  => 'application/json',
+			'Accept'        => 'application/json',
 		);
-
-		if ( $res['code'] < 200 || $res['code'] >= 300 ) {
-			// Registra o que foi enviado (sem credenciais) para facilitar o ajuste com a transportadora.
-			HUBF_Logger::error( $this->label . ' cotação HTTP ' . $res['code'], array( 'enviado' => $body, 'resposta' => substr( (string) $res['raw'], 0, 1500 ) ) );
-		}
-
-		if ( 401 === $res['code'] ) {
-			delete_transient( 'hubf_brd_tk_' . md5( $this->subdomain . '|' . $this->get( 'username' ) ) );
-		}
-
-		$list = isset( $res['data']['data'] ) && is_array( $res['data']['data'] ) ? $res['data']['data'] : array();
-		if ( $res['code'] < 200 || $res['code'] >= 300 || empty( $list ) ) {
-			$result['errors'][] = $this->label . ': ' . $this->error_message( $res );
-			return $result;
-		}
-
-		$known = $this->available_services();
-		$zero  = array();
-		foreach ( $list as $item ) {
-			if ( ! isset( $item['vTotal'] ) ) {
-				continue;
-			}
-			if ( self::to_float( $item['vTotal'] ) <= 0 ) {
-				// Serviço existe, mas a tabela não tem preço para este destino/peso: não oferecer frete R$ 0.
-				$zero[] = isset( $item['cServ'] ) ? (string) $item['cServ'] : '?';
-				continue;
-			}
-			$code = isset( $item['cServ'] ) && '' !== (string) $item['cServ'] ? (string) $item['cServ'] : 'padrao';
-			if ( ! isset( $known[ $code ] ) ) {
-				// Serviço não listado: aceita se estiver usando o serviço padrão do cliente.
-				if ( ! isset( $known['padrao'] ) ) {
-					continue;
-				}
-				$code = 'padrao';
-			}
-			if ( ! in_array( $code, $services, true ) ) {
-				continue;
-			}
-			$result['rates'][] = array(
-				'service'      => $code,
-				'service_name' => $this->service_label( $code ),
-				'cost'         => round( self::to_float( $item['vTotal'] ), 2 ),
-				'days'         => isset( $item['nDias'] ) ? (int) $item['nDias'] : 0,
-				'ref'          => trim( ( isset( $item['cServ'] ) && '' !== (string) $item['cServ'] ? 'cServ ' . $item['cServ'] : '' ) . ( isset( $item['cTab'] ) && '' !== (string) $item['cTab'] ? ' · cTab ' . $item['cTab'] : '' ), ' ·' ),
+		$url      = $this->base_url() . '/frete/cotacao/calcula';
+		$requests = array();
+		$bodies   = array();
+		foreach ( $tables as $n => $tab ) {
+			$bodies[ $n ]   = $this->build_body( $shipment, $orig, $dest, $services, $tab );
+			$requests[ $n ] = array(
+				'method'  => 'POST',
+				'url'     => $url,
+				'headers' => $headers,
+				'body'    => $bodies[ $n ],
 			);
 		}
-		if ( empty( $result['rates'] ) && $zero ) {
-			/* translators: %s: códigos */
-			$result['errors'][] = $this->label . ': ' . sprintf( __( 'serviço %s respondeu sem valor (R$ 0) para este destino/peso — a tabela da transportadora não cobre este trecho.', 'hub-fretes' ), implode( ', ', $zero ) );
+		// Uma consulta por tabela, em paralelo (no máximo algumas, dentro do limite de 3/s da API).
+		$responses = HUBF_Http::multi( $requests, $this->timeout() );
+
+		$known  = $this->available_services();
+		$zero   = array();
+		$errors = array();
+		$best   = array();
+		foreach ( $responses as $n => $res ) {
+			$tab_label = '' !== $tables[ $n ] ? ' (cTab ' . $tables[ $n ] . ')' : '';
+			if ( $res['code'] < 200 || $res['code'] >= 300 ) {
+				// Registra o que foi enviado (sem credenciais) para facilitar o ajuste com a transportadora.
+				HUBF_Logger::error( $this->label . $tab_label . ' cotação HTTP ' . $res['code'], array( 'enviado' => $bodies[ $n ], 'resposta' => substr( (string) $res['raw'], 0, 1500 ) ) );
+			}
+			if ( 401 === $res['code'] ) {
+				delete_transient( 'hubf_brd_tk_' . md5( $this->subdomain . '|' . $this->get( 'username' ) ) );
+			}
+			$list = isset( $res['data']['data'] ) && is_array( $res['data']['data'] ) ? $res['data']['data'] : array();
+			if ( $res['code'] < 200 || $res['code'] >= 300 || empty( $list ) ) {
+				$errors[] = $this->label . $tab_label . ': ' . $this->error_message( $res );
+				continue;
+			}
+			foreach ( $list as $item ) {
+				if ( ! is_array( $item ) || ! isset( $item['vTotal'] ) ) {
+					continue;
+				}
+				if ( self::to_float( $item['vTotal'] ) <= 0 ) {
+					// Serviço existe, mas a tabela não tem preço para este destino/peso: não oferecer frete R$ 0.
+					$zero[] = isset( $item['cServ'] ) ? (string) $item['cServ'] : '?';
+					continue;
+				}
+				$code = isset( $item['cServ'] ) && '' !== (string) $item['cServ'] ? (string) $item['cServ'] : 'padrao';
+				if ( ! isset( $known[ $code ] ) ) {
+					// Serviço não listado: aceita se estiver usando o serviço padrão do cliente.
+					if ( ! isset( $known['padrao'] ) ) {
+						continue;
+					}
+					$code = 'padrao';
+				}
+				if ( ! in_array( $code, $services, true ) ) {
+					continue;
+				}
+				$cost = round( self::to_float( $item['vTotal'] ), 2 );
+				// Mesmo serviço em mais de uma tabela: fica o menor preço.
+				if ( isset( $best[ $code ] ) && $best[ $code ]['cost'] <= $cost ) {
+					continue;
+				}
+				$item_tab      = isset( $item['cTab'] ) && '' !== (string) $item['cTab'] ? (string) $item['cTab'] : (string) $tables[ $n ];
+				$best[ $code ] = array(
+					'service'      => $code,
+					'service_name' => $this->service_label( $code ),
+					'cost'         => $cost,
+					'days'         => isset( $item['nDias'] ) ? (int) $item['nDias'] : 0,
+					'ref'          => trim( ( isset( $item['cServ'] ) && '' !== (string) $item['cServ'] ? 'cServ ' . $item['cServ'] : '' ) . ( '' !== $item_tab ? ' · cTab ' . $item_tab : '' ), ' ·' ),
+				);
+			}
+		}
+		$result['rates'] = array_values( $best );
+
+		if ( empty( $result['rates'] ) ) {
+			if ( $zero ) {
+				/* translators: %s: códigos */
+				$errors[] = $this->label . ': ' . sprintf( __( 'serviço %s respondeu sem valor (R$ 0) para este destino/peso — a tabela da transportadora não cobre este trecho.', 'hub-fretes' ), implode( ', ', array_unique( $zero ) ) );
+			}
+			$result['errors'] = array_values( array_unique( $errors ) );
 		}
 		return $result;
 	}
